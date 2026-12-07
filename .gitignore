@@ -1,0 +1,20 @@
+# Ignora tudo do programa SAO Utils 2 (vem pela Steam); libera s? o que fizemos.
+/*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/CLAUDE.md
+!/tools/
+!/logs/
+!/notes/
+!/dist/
+
+# C?digo-fonte do widget (c?pia de desenvolvimento)
+!/Dev/
+/Dev/*
+!/Dev/com.ramscan.widget.monitor/
+
+# C?pia instalada do widget (a que o SAO Utils carrega)
+!/Packages/
+/Packages/*
+!/Packages/com.ramscan.widget.monitor/

@@ -1,0 +1,34 @@
+{
+    "name": "com.ramscan.widget.monitor",
+    "version": "0.5.2",
+
+    "title": {
+        "en": "RAM Monitor (Detailed)",
+        "pt": "Monitor de RAM (Detalhado)"
+    },
+
+    "description": {
+        "en": "Detailed memory widget: physical RAM composition, commit charge, page file, kernel pools, history chart, every running process with growth tracking and leak alerts.",
+        "pt": "Widget de memÃ³ria detalhado: composiÃ§Ã£o da RAM fÃ­sica, memÃ³ria comprometida, arquivo de paginaÃ§Ã£o, pools do kernel, grÃ¡fico de histÃ³rico, todos os processos com rastreamento de crescimento e alertas de vazamento."
+    },
+
+    "author": { "name": "RAMScan" },
+
+    "engines": {
+        "qt.quick": ">=2.12",
+        "nvg.api": "~1"
+    },
+
+    "resources": [
+        {
+            "location": "/widget",
+            "catalog": "widget",
+            "title": {
+                "en": "RAM Monitor",
+                "pt": "Monitor de RAM"
+            },
+            "preview": "Images/preview.png",
+            "entry": "qml/RamWidget.qml"
+        }
+    ]
+}
