@@ -86,3 +86,48 @@ Dá para publicar pacotes `.nvg` na Oficina do SAO Utils, mas é preciso uma con
 | 0.5.0 | janela própria de aviso (descartada: custava cerca de 240 MB) |
 | 0.5.1 | clique na notificação passa a abrir o popup oficial (`messageBox`) |
 | 0.5.2 | resumo de 3 linhas no popup + OK leva para a aba Avisos |
+| 0.6.0 | som SAO nos avisos (desligável) + modo "Processos via PowerShell (fora do SAO Utils)" |
+
+# Descobertas (07/12/2026): estendendo o SAO Utils além de widgets
+
+- **Qt 5.13.2** (em `win64/Qt5Core.dll`), mas o motor aceita `?.` e `??`.
+- **Tipos de recurso** num `package.json` (`catalog`):
+  - `widget`, `data`, `action`, `preset/widget`, `preset/sfx`, `theme/widget`, `launcher`, `dialog`;
+  - `icon/*`, `background`, `sfx/...`;
+  - `com.gpbeta.hud-element` (elemento do HUD Custom), `com.gpbeta.hp-bar` (estilo da Barra de HP).
+- **Fonte de dados própria:** `T.Data { T.Value { name; title; minimum; maximum; unit; units; interval; update.execute } }`.
+  - No `execute`, use o `id` do valor (e não `this`) para mudar `current` e `status` (`T.Value.Ready`/`Loading`/`Null`/`Error`).
+  - Dá para guardar `NVG.DataSource` como propriedade do `T.Data` e usar o resultado nos valores.
+  - URL: o nome do pacote invertido + `location`, por exemplo `nvg://toolkit.ramscan.com/data`, valor `commit`.
+- **Ação própria:** `T.Action { title; execute: function () { return new Promise(...) }; preference: PreferenceGroup {...} }`. A escolha do usuário chega em `configuration`.
+- **Preset de widget:** um JSON `{ "source": "<url do widget>", "settings": "<arquivo>.xml" }` mais o XML com as configurações (`<map>`, `<list>`, `<value name>`).
+- **Barra de HP (`nvg://hp-bar.widget.gpbeta.com/widget`):**
+  - `main` e `extra[]` têm cada um `label`, `data` (configuração de fonte de dados) e `icon`;
+  - o preset oficial usa `"mode":1` com CPU e RAM (é o que aparece como Kirito/Asuna);
+  - `LV` vem de `nvg://system/data#user` (`level`), e o visual de "carregando" vem da bateria.
+- **Dados de sistema** (`nvg://system/data#...`):
+  - `cpu`: `load`, `temperature`;
+  - `ram`: `physical`, `virtual`;
+  - `gpu`: `load`, `ram-dedicated`, `ram-shared`;
+  - `hdd`: `space`;
+  - `network`: `download`, `upload`;
+  - `power`: `ac-status`, `battery-status`, `life-time`;
+  - `system`: `current-time`, `current-date`, `user-name`, `device-uptime`;
+  - `misc`: `script-value`, `custom-command`.
+  - Nomes tirados dos presets e de `Packages/system/qml/impl/implplugin.dll`.
+- **`custom-command`** (`nvg://system/data#misc`): `update: { program, arguments, directory, channel: 0, mode, execute }`.
+  - `mode: 0` roda o programa a cada `interval`; `mode: 1` mantém o processo vivo, como o `ping -t`.
+  - O `execute` lê a saída com `process.readAll()`.
+  - Se a saída se repete igualzinha, o `resultChanged` não dispara. Por isso o kit põe um carimbo de tempo na frente.
+- **PowerShell por `-EncodedCommand`:** base64 de UTF-16LE (`kit.js`, `encodePs`).
+  - Cada execução custa cerca de 1,2 a 1,5 s e uns 70 MB **só durante a execução**, num processo separado.
+  - A saída da barra de progresso (CLIXML) some com `$ProgressPreference = 'SilentlyContinue'`.
+  - Caracteres não ASCII saem como `\uXXXX` para não depender da página de código do console.
+- **Steam:**
+  - o caminho fica no registro (`HKCU\Software\Valve\Steam`, `SteamPath`);
+  - as bibliotecas ficam em `steamapps/libraryfolders.vdf`; os jogos, em `appmanifest_<id>.acf` (`name`, `LastPlayed`, `SizeOnDisk`, `StateFlags` = 4 quando instalado);
+  - as capas ficam em `appcache/librarycache/<id>/header.jpg`. Na Steam nova o arquivo pode ter nome de hash, e aí o kit escolhe o JPG com proporção mais perto de 460×215;
+  - para abrir um jogo: `steam://rungameid/<id>`.
+- **Vazamento 2, nova tentativa (0.6.0):** o modo "Processos via PowerShell" faz a mesma consulta `Win32_Process` com `Get-CimInstance`, num processo que termina logo depois.
+  - A hipótese é que o vazamento fique nesse processo, e não no `SAO Utils.exe`.
+  - **Ainda falta medir** com `tools/sample-memory.ps1`.

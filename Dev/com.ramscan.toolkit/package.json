@@ -1,0 +1,79 @@
+{
+    "name": "com.ramscan.toolkit",
+    "version": "0.1.1",
+    "title": {
+        "en": "RAMScan Toolkit",
+        "pt": "Kit RAMScan"
+    },
+    "description": {
+        "en": "Steam games launcher, network & disk monitor, Pomodoro timer, PC status data source (commit, RAM, page file), PC actions and an HP-Bar preset for PC health.",
+        "pt": "Launcher de jogos da Steam, monitor de rede e disco, Pomodoro, fonte de dados do PC (commit, RAM, paginação), ações do PC e um preset de Barra de HP com a saúde do PC."
+    },
+    "author": {
+        "name": "RAMScan"
+    },
+    "engines": {
+        "qt.quick": ">=2.12",
+        "nvg.api": "~1"
+    },
+    "resources": [
+        {
+            "location": "/data",
+            "catalog": "data",
+            "title": {
+                "en": "PC Status (RAMScan)",
+                "pt": "Status do PC (RAMScan)"
+            },
+            "entry": "qml/PcData.qml"
+        },
+        {
+            "location": "/action",
+            "catalog": "action",
+            "title": {
+                "en": "PC Actions (RAMScan)",
+                "pt": "Ações do PC (RAMScan)"
+            },
+            "entry": "qml/PcAction.qml"
+        },
+        {
+            "location": "/widget/games",
+            "catalog": "widget",
+            "title": {
+                "en": "Steam Games",
+                "pt": "Jogos da Steam"
+            },
+            "preview": "Images/games.png",
+            "entry": "qml/GamesWidget.qml"
+        },
+        {
+            "location": "/widget/net",
+            "catalog": "widget",
+            "title": {
+                "en": "Network & Disk",
+                "pt": "Rede e Disco"
+            },
+            "preview": "Images/net.png",
+            "entry": "qml/NetWidget.qml"
+        },
+        {
+            "location": "/widget/timer",
+            "catalog": "widget",
+            "title": {
+                "en": "Focus (Pomodoro)",
+                "pt": "Foco (Pomodoro)"
+            },
+            "preview": "Images/timer.png",
+            "entry": "qml/TimerWidget.qml"
+        },
+        {
+            "location": "/preset/hp-pc",
+            "catalog": "preset/widget",
+            "title": {
+                "en": "HP-Bar: PC Health",
+                "pt": "Barra de HP: saúde do PC"
+            },
+            "preview": "Images/hp-pc.png",
+            "entry": "Presets/hp-pc.json"
+        }
+    ]
+}

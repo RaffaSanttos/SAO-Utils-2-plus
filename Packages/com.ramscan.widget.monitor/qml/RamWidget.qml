@@ -22,11 +22,16 @@ T.Widget {
     readonly property int rowLimit: settings.rowLimit ?? 30
     readonly property int tab: settings.tab ?? 0
     readonly property bool showDiagnostics: settings.showDiagnostics ?? false
-    // memory test modes: "all" = everything, "noproc" = no process queries, "none" = no WMI at all
+    // memory test modes: "all" = everything, "ps" = process list through PowerShell (outside SAO Utils),
+    // "noproc" = no process queries, "none" = no WMI at all
     readonly property string collect: settings.collect ?? "all"
     readonly property int procInterval: settings.procInterval ?? 5000
     readonly property bool wantMemory: collect !== "none"
-    readonly property bool wantProcesses: collect === "all"
+    readonly property bool psProcesses: collect === "ps"
+    readonly property bool wmiProcesses: collect === "all"
+    readonly property bool wantProcesses: wmiProcesses || psProcesses
+    readonly property bool sound: settings.sound ?? true
+    property string psBuffer: ""
     // The process query is what makes SAO Utils grow (~0.5 MB per query, measured 06/12),
     // so it only runs fast while the Processes tab is on screen; otherwise once a minute
     // (enough for the growth alerts, which are time-based).
@@ -149,6 +154,8 @@ T.Widget {
 
         notifier.title = title + "  (clique para ver detalhes)";
         notifier.active = true;
+        if (sound)
+            NVG.SystemCall.playSound(NVG.SFX.NotifyMessage);
     }
 
     function openNotice(id) {
@@ -335,8 +342,13 @@ T.Widget {
         Menu {
             title: "Teste de memória (coleta)"
             MenuItem { text: (widget.collect === "all" ? "● " : "○ ") + "Tudo ligado (normal)"; onTriggered: widget.settings.collect = "all" }
+            MenuItem { text: (widget.collect === "ps" ? "● " : "○ ") + "Processos via PowerShell (fora do SAO Utils)"; onTriggered: widget.settings.collect = "ps" }
             MenuItem { text: (widget.collect === "noproc" ? "● " : "○ ") + "Sem lista de processos"; onTriggered: widget.settings.collect = "noproc" }
             MenuItem { text: (widget.collect === "none" ? "● " : "○ ") + "Tudo pausado"; onTriggered: widget.settings.collect = "none" }
+        }
+        MenuItem {
+            text: (widget.sound ? "☑ " : "☐ ") + "Som SAO nos avisos"
+            onTriggered: widget.settings.sound = !widget.sound
         }
         MenuItem {
             text: (widget.showDiagnostics ? "☑ " : "☐ ") + "Mostrar diagnóstico"
@@ -375,7 +387,7 @@ T.Widget {
     NVG.DataSource {
         id: dsProcesses
         configuration: U.wmi("SELECT ProcessId, ParentProcessId, Name, WorkingSetSize, PrivatePageCount, " +
-                             "ThreadCount, HandleCount, CreationDate FROM Win32_Process", widget.activeProcInterval, widget.wantProcesses)
+                             "ThreadCount, HandleCount, CreationDate FROM Win32_Process", widget.activeProcInterval, widget.wmiProcesses)
     }
     NVG.DataSourceRawOutput {
         id: outProcesses
@@ -385,7 +397,7 @@ T.Widget {
 
     NVG.DataSource {
         id: dsPaths
-        configuration: U.wmi("SELECT ProcessId, ExecutablePath FROM Win32_Process", widget.procVisible ? 60000 : 300000, widget.wantProcesses)
+        configuration: U.wmi("SELECT ProcessId, ExecutablePath FROM Win32_Process", widget.procVisible ? 60000 : 300000, widget.wmiProcesses)
     }
     NVG.DataSourceRawOutput {
         id: outPaths
@@ -398,6 +410,31 @@ T.Widget {
                     map[U.num(a[i].ProcessId)] = String(a[i].ExecutablePath);
             }
             widget.paths = map;
+        }
+    }
+
+    // Same list through PowerShell (Get-CimInstance in its own process): the WMI leak stays in a
+    // process that ends after each query. Costs about 1.5 s of CPU per run, so at least 15 s apart.
+    NVG.DataSource {
+        id: dsPsProcesses
+        configuration: widget.psProcesses ?
+                           U.powershell(U.PROCESSES, widget.procVisible ? Math.max(widget.procInterval, 15000) : widget.backgroundInterval) : null
+    }
+    NVG.DataSourceRawOutput {
+        source: dsPsProcesses
+        onResultChanged: {
+            const r = U.takeFramed(widget.psBuffer, result);
+            widget.psBuffer = r.buffer;
+            if (r.payload === null)
+                return;
+            const a = U.parse(r.payload) || [];
+            const map = {};
+            for (let i = 0; i < a.length; ++i) {
+                if (a[i].ExecutablePath)
+                    map[U.num(a[i].ProcessId)] = String(a[i].ExecutablePath);
+            }
+            widget.paths = map;
+            widget.onProcesses(r.payload);
         }
     }
 
@@ -681,12 +718,12 @@ T.Widget {
                     y: 25
                     width: parent.width - 110
                     elide: Text.ElideRight
-                    text: widget.collect !== "all" ? "MODO DE TESTE: " + (widget.collect === "none" ? "coleta pausada" : "sem lista de processos") : widget.dataError ? "Sem dados: confira se a extensão “WMI Data” está ativa."
+                    text: widget.collect !== "all" && widget.collect !== "ps" ? "MODO DE TESTE: " + (widget.collect === "none" ? "coleta pausada" : "sem lista de processos") : widget.dataError ? "Sem dados: confira se a extensão “WMI Data” está ativa."
                                            : (widget.stats.count + " processos  ·  " +
                                               U.thousands(widget.stats.threads) + " threads  ·  " +
                                               U.thousands(widget.stats.handles) + " handles  ·  " +
                                               widget.updatedAt)
-                    color: (widget.dataError || widget.collect !== "all") ? U.C.warn : U.C.dim
+                    color: (widget.dataError || (widget.collect !== "all" && widget.collect !== "ps")) ? U.C.warn : U.C.dim
                     font.pixelSize: 10
                 }
 

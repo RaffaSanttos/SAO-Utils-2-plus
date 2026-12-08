@@ -13,8 +13,10 @@
 !/Dev/
 /Dev/*
 !/Dev/com.ramscan.widget.monitor/
+!/Dev/com.ramscan.toolkit/
 
 # C?pia instalada do widget (a que o SAO Utils carrega)
 !/Packages/
 /Packages/*
 !/Packages/com.ramscan.widget.monitor/
+!/Packages/com.ramscan.toolkit/

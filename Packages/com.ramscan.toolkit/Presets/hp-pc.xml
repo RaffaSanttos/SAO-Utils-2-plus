@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<map>
+    <map name="main">
+        <value name="label">"CPU"</value>
+        <value name="data">{"mode":1,"unit":"%","interval":1000,"source":"nvg://system/data#cpu","value":"load"}</value>
+        <value name="icon">{"normal":"nvg://hp-bar.widget.gpbeta.com/icon#SAO.png"}</value>
+    </map>
+    <list name="extra">
+        <map>
+            <value name="label">"RAM"</value>
+            <value name="data">{"mode":1,"unit":"%","interval":2000,"source":"nvg://toolkit.ramscan.com/data","value":"ram"}</value>
+        </map>
+        <map>
+            <value name="label">"Commit"</value>
+            <value name="data">{"mode":1,"unit":"%","interval":2000,"source":"nvg://toolkit.ramscan.com/data","value":"commit"}</value>
+        </map>
+        <map>
+            <value name="label">"GPU"</value>
+            <value name="data">{"mode":1,"unit":"%","interval":1000,"source":"nvg://system/data#gpu","value":"load"}</value>
+        </map>
+    </list>
+    <value name="style">"nvg://sao.theme.gpbeta.com/hp-bar"</value>
+</map>

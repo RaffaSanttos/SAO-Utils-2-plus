@@ -174,3 +174,87 @@ var DDR = { 20: "DDR", 21: "DDR2", 24: "DDR3", 26: "DDR4", 34: "DDR5", 35: "LPDD
 function ddrName(code) {
     return DDR[code] || "";
 }
+
+// ---------- process list through PowerShell (same code as the toolkit's kit.js / scripts.js) ----------
+
+// Prefixes a time stamp so the output always changes (otherwise two identical outputs in a
+// row would not fire resultChanged). Readers skip everything before their own markers.
+var STAMPED_READ = "this.current = Date.now() + '\\n' + process.readAll();";
+
+// Data source configuration for the system "custom-command" value: runs a program and
+// hands its output to `execute`. persistent = keep the process running (like "ping -t").
+function command(program, args, interval, execute, persistent, nonce) {
+    return {
+        mode: 0, unit: "", interval: interval, process: [], nonce: nonce || 0,
+        source: "nvg://system/data#misc", value: "custom-command",
+        update: { program: program, arguments: args, directory: "", channel: 0,
+                  mode: persistent ? 1 : 0,
+                  execute: execute || STAMPED_READ }
+    };
+}
+
+// Runs a PowerShell script (ASCII only) in its own hidden process. The script should print
+// "@@BEGIN", the payload and "@@END"; read it back with takeFramed().
+function powershell(script, interval, nonce) {
+    return command("powershell.exe",
+                   "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand " + encodePs(script),
+                   interval, null, false, nonce);
+}
+
+// The output may arrive whole or in pieces: keep a buffer and return the payload between
+// the markers once it is complete. Returns { buffer, payload } (payload null while incomplete).
+function takeFramed(buffer, chunk) {
+    var b = String(buffer || "") + String(chunk || "");
+    var s = b.lastIndexOf("@@BEGIN");
+    if (s > 0)
+        b = b.substr(s);
+    var e = b.indexOf("@@END");
+    if (b.indexOf("@@BEGIN") === 0 && e > 0)
+        return { buffer: "", payload: b.substring(7, e).trim() };
+    if (b.length > 4 * MB)
+        b = "";
+    return { buffer: b, payload: null };
+}
+
+var B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+// powershell -EncodedCommand wants base64 of UTF-16LE.
+function encodePs(text) {
+    var bytes = [];
+    for (var i = 0; i < text.length; ++i) {
+        var c = text.charCodeAt(i);
+        bytes.push(c & 255, (c >> 8) & 255);
+    }
+    var out = "";
+    for (var j = 0; j < bytes.length; j += 3) {
+        var n = (bytes[j] << 16) | ((bytes[j + 1] || 0) << 8) | (bytes[j + 2] || 0);
+        out += B64.charAt((n >> 18) & 63) + B64.charAt((n >> 12) & 63) +
+               (j + 1 < bytes.length ? B64.charAt((n >> 6) & 63) : "=") +
+               (j + 2 < bytes.length ? B64.charAt(n & 63) : "=");
+    }
+    return out;
+}
+
+var ASCII_JSON = [
+    "$ProgressPreference = 'SilentlyContinue'",
+    "function Out-Framed($obj) {",
+    "  $j = ConvertTo-Json -InputObject @($obj) -Compress -Depth 3",
+    "  $j = [regex]::Replace($j, '[^\\x00-\\x7F]', { param($m) '\\u{0:x4}' -f [int][char]$m.Value })",
+    "  '@@BEGIN'; $j; '@@END'",
+    "}"
+].join("\n");
+
+// The process list for the RAM Monitor, queried in a separate PowerShell process so that
+// the WMI leak (about 0.5 MB per query) does not stay inside SAO Utils.
+var PROCESSES = [
+    "$ErrorActionPreference = 'SilentlyContinue'",
+    ASCII_JSON,
+    "$q = 'SELECT ProcessId, ParentProcessId, Name, WorkingSetSize, PrivatePageCount, ThreadCount, HandleCount, CreationDate, ExecutablePath FROM Win32_Process'",
+    "$out = foreach ($p in Get-CimInstance -Query $q) {",
+    "  [pscustomobject]@{ ProcessId = $p.ProcessId; ParentProcessId = $p.ParentProcessId; Name = $p.Name;",
+    "    WorkingSetSize = $p.WorkingSetSize; PrivatePageCount = $p.PrivatePageCount; ThreadCount = $p.ThreadCount;",
+    "    HandleCount = $p.HandleCount; ExecutablePath = $p.ExecutablePath;",
+    "    CreationDate = $(if ($p.CreationDate) { $p.CreationDate.ToString('yyyyMMddHHmmss') } else { '' }) }",
+    "}",
+    "Out-Framed $out"
+].join("\n");
