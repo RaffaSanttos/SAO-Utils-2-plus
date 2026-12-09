@@ -87,6 +87,7 @@ Dá para publicar pacotes `.nvg` na Oficina do SAO Utils, mas é preciso uma con
 | 0.5.1 | clique na notificação passa a abrir o popup oficial (`messageBox`) |
 | 0.5.2 | resumo de 3 linhas no popup + OK leva para a aba Avisos |
 | 0.6.0 | som SAO nos avisos (desligável) + modo "Processos via PowerShell (fora do SAO Utils)" |
+| 0.7.0 | novo widget **Monitor de CPU** no mesmo pacote; `package.json` regravado (a descrição em pt estava com acentos em codificação dupla) |
 
 # Descobertas (07/12/2026): estendendo o SAO Utils além de widgets
 
@@ -131,3 +132,29 @@ Dá para publicar pacotes `.nvg` na Oficina do SAO Utils, mas é preciso uma con
 - **Vazamento 2, nova tentativa (0.6.0):** o modo "Processos via PowerShell" faz a mesma consulta `Win32_Process` com `Get-CimInstance`, num processo que termina logo depois.
   - A hipótese é que o vazamento fique nesse processo, e não no `SAO Utils.exe`.
   - **Ainda falta medir** com `tools/sample-memory.ps1`.
+
+# Descobertas (08/12/2026): Monitor de CPU
+
+- **Um PowerShell persistente** (`custom-command` com `mode: 1`, como o `ping -t`) entrega um quadro por intervalo.
+  - Cada quadro é escrito com um único `[Console]::Out.Write` + `Flush`.
+  - No QML, a primeira linha do `result` é o carimbo do `STAMPED_READ`: ela é tirada **antes** de juntar os pedaços no buffer, para não cair no meio do JSON.
+  - Se o pipe fechar, a escrita falha e o script sai (`catch { exit }`). O script também sai se o processo pai (o SAO Utils) sumir.
+- **Tempo de CPU por processo:**
+  - `Get-Process` + `TotalProcessorTime` custa **~2 s de CPU por passada** (~330 processos), porque cada processo protegido gera uma exceção.
+  - `NtQuerySystemInformation(5)` via `Add-Type` custa ~7 ms e lê todos os processos, sem abrir handle de nenhum.
+  - Offsets no x64: `UserTime` 40, `KernelTime` 48, `ImageName` 56 (o ponteiro fica em 64), `UniqueProcessId` 80. Os tempos vêm em unidades de 100 ns.
+  - O `Add-Type` leva ~0,5 s, uma vez só, na partida.
+- **Contadores sem tradução:**
+  - Os nomes do `Get-Counter` mudam com o idioma do Windows ("Processador"), por isso o monitor usa as classes WMI.
+  - `Win32_PerfFormattedData_Counters_ProcessorInformation` dá por thread (`"0,3"`, `"_Total"`): `PercentProcessorTime`, `PercentUserTime`, `PercentPrivilegedTime` (inclui interrupções e DPC), `PercentInterruptTime`, `PercentDPCTime`, `ProcessorFrequency` (o clock base) e `PercentProcessorPerformance` (o clock atual em % do base; passa de 100 no turbo).
+  - `Win32_PerfFormattedData_PerfOS_System` dá `ProcessorQueueLength`, `ContextSwitchesPersec`, `SystemCallsPersec`, `Processes`, `Threads` e `SystemUpTime`.
+  - Com uma `New-CimSession` reaproveitada, cada consulta custa ~10 ms de CPU no PowerShell.
+- **Custo medido:** quadro a cada ~2 s, e o PowerShell do monitor gasta 0,2–0,6% da CPU, no máximo 3,6% no 1º quadro. O 1º quadro chega 4 a 7 s depois de iniciar.
+- **Temperatura:** vem de `nvg://system/data#cpu`, valor `temperature`, quando existe. Muitos PCs não têm sensor legível, e aí o widget mostra "sem sensor" e troca a barra TEMP por CLOCK.
+- **Ainda falta conferir no SAO Utils:** se trocar o intervalo no menu realmente encerra o PowerShell antigo. Se não encerrar, ele continua até o SAO Utils fechar. Confira com `Get-Process powershell`.
+- **`NVG.SystemCall.openLink` abre o link no navegador interno do SAO Utils** (uma janela curva). Protocolos como `steam://` e `ms-settings:` dão `ERR_UNKNOWN_URL_SCHEME`.
+  - Para entregar o link ao Windows, use `NVG.SystemCall.execute("explorer", "steam://…")` (Kit 0.1.2) ou `Qt.openUrlExternally`, como fazem os widgets oficiais `web` e `bangumi`.
+- **Painel de informação do launcher (tema SAO, `PanelView.qml`):** mostra os campos `label`, `image` e `text` do item.
+  - O texto tem área de ~210×130 px, em fonte de 15 px.
+  - A imagem é um `NVG.ImageSource` de até 210×210 px. O `menu.xml` aceita `<image>` com uma URL `file:///` (texto puro, como o `<label>`).
+  - O `menu.xml` só é regravado quando o menu é editado. Os XML dos widgets são regravados quando o widget muda (mover, editar), por isso edite com o SAO Utils recém-aberto e reinicie logo em seguida.

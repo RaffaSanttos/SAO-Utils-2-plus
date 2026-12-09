@@ -1,6 +1,6 @@
 # Contexto para o Claude Code
 
-Projeto: extensões para o SAO Utils 2 (QML/NERvGear): o widget "Monitor de RAM" (`com.ramscan.widget.monitor`) e o "Kit RAMScan" (`com.ramscan.toolkit`: jogos da Steam, rede e disco, Pomodoro, fonte de dados, ações, preset de Barra de HP). O usuário escreve em português, então responda em português.
+Projeto: extensões para o SAO Utils 2 (QML/NERvGear): os widgets "Monitor de RAM" e "Monitor de CPU" (`com.ramscan.widget.monitor`) e o "Kit RAMScan" (`com.ramscan.toolkit`: jogos da Steam, rede e disco, Pomodoro, fonte de dados, ações, preset de Barra de HP). O usuário escreve em português, então responda em português.
 
 - Leia `README.md` e `notes/descobertas.md` antes de mexer: lá estão as APIs do NERvGear que já foram descobertas e os dois vazamentos de memória investigados.
 - O repositório é a raiz da pasta `SAO Utils 2`; o `.gitignore` deixa de fora o programa. Fonte: `Dev/<pacote>/`, igual à cópia instalada `Packages/<pacote>/`, para cada um dos dois pacotes. A cada mudança:

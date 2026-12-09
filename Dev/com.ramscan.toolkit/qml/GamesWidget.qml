@@ -52,7 +52,7 @@ T.Widget {
             text: (widget.showTools ? "☑ " : "☐ ") + "Mostrar ferramentas e redistribuíveis"
             onTriggered: widget.settings.showTools = !widget.showTools
         }
-        MenuItem { text: "Abrir a Biblioteca da Steam"; onTriggered: NVG.SystemCall.openLink("steam://nav/games") }
+        MenuItem { text: "Abrir a Biblioteca da Steam"; onTriggered: NVG.SystemCall.execute("explorer", "steam://nav/games") }
     }
 
     onSortKeyChanged: rebuild()
@@ -80,7 +80,7 @@ T.Widget {
 
     function play(g) {
         NVG.SystemCall.playSound(NVG.SFX.FeedbackClick);
-        NVG.SystemCall.openLink("steam://rungameid/" + g.id);
+        NVG.SystemCall.execute("explorer", "steam://rungameid/" + g.id);
     }
 
     function openFolder(g) {

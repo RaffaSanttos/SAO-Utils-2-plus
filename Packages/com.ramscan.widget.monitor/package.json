@@ -1,15 +1,15 @@
 {
     "name": "com.ramscan.widget.monitor",
-    "version": "0.6.0",
+    "version": "0.7.0",
 
     "title": {
-        "en": "RAM Monitor (Detailed)",
-        "pt": "Monitor de RAM (Detalhado)"
+        "en": "RAM & CPU Monitor (Detailed)",
+        "pt": "Monitor de RAM e CPU (Detalhado)"
     },
 
     "description": {
-        "en": "Detailed memory widget: physical RAM composition, commit charge, page file, kernel pools, history chart, every running process with growth tracking and leak alerts.",
-        "pt": "Widget de memÃ³ria detalhado: composiÃ§Ã£o da RAM fÃ­sica, memÃ³ria comprometida, arquivo de paginaÃ§Ã£o, pools do kernel, grÃ¡fico de histÃ³rico, todos os processos com rastreamento de crescimento e alertas de vazamento."
+        "en": "Detailed memory and processor widgets. RAM: physical RAM composition, commit charge, page file, kernel pools, history chart, every running process with growth tracking and leak alerts. CPU: load history, every logical processor, user/kernel/interrupt/DPC split, clock, scheduler queue, the processes using the CPU and alerts.",
+        "pt": "Widgets detalhados de memória e processador. RAM: composição da RAM física, memória comprometida, arquivo de paginação, pools do kernel, gráfico de histórico, todos os processos com rastreamento de crescimento e alertas de vazamento. CPU: histórico de uso, cada thread lógico, divisão usuário/kernel/interrupções/DPC, clock, fila do agendador, os processos que usam a CPU e alertas."
     },
 
     "author": { "name": "RAMScan" },
@@ -29,6 +29,16 @@
             },
             "preview": "Images/preview.png",
             "entry": "qml/RamWidget.qml"
+        },
+        {
+            "location": "/widget/cpu",
+            "catalog": "widget",
+            "title": {
+                "en": "CPU Monitor",
+                "pt": "Monitor de CPU"
+            },
+            "preview": "Images/cpu.png",
+            "entry": "qml/CpuWidget.qml"
         }
     ]
 }

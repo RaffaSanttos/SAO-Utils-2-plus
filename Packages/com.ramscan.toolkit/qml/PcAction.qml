@@ -20,7 +20,7 @@ T.Action {
         { label: "Energia: Alto desempenho (jogar)", run: () => NVG.SystemCall.execute("powercfg", "/setactive SCHEME_MIN") },
         { label: "Energia: Equilibrado (dia a dia)", run: () => NVG.SystemCall.execute("powercfg", "/setactive SCHEME_BALANCED") },
         { label: "Limpeza de Disco", run: () => NVG.SystemCall.execute("cleanmgr", "") },
-        { label: "Configurações de armazenamento", run: () => NVG.SystemCall.openLink("ms-settings:storagesense") },
+        { label: "Configurações de armazenamento", run: () => NVG.SystemCall.execute("explorer", "ms-settings:storagesense") },
         { label: "Encerrar programa (nome do .exe)", arg: "Programa, ex.: chrome.exe", run: closeProgram },
         { label: "Abrir jogo da Steam (AppID)", arg: "AppID, ex.: 12210", run: launchSteam }
     ]
@@ -46,7 +46,7 @@ T.Action {
         const id = String(arg || "").replace(/[^0-9]/g, "");
         if (!id)
             return false;
-        NVG.SystemCall.openLink("steam://rungameid/" + id);
+        NVG.SystemCall.execute("explorer", "steam://rungameid/" + id);
         return true;
     }
 
