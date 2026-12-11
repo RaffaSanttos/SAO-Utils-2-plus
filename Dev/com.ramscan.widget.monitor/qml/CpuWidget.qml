@@ -6,10 +6,11 @@ import NERvGear.Templates 1.0 as T
 
 import "util.js" as U
 
-// "Monitor de CPU": the same idea as the RAM Monitor, for the processor. One PowerShell loop
-// (util.js cpuLoop, running outside SAO Utils) sends a frame every few seconds with the load
-// of every logical processor, the user/kernel/interrupt/DPC split, the clock, the scheduler
-// counters and the processes that used the most CPU since the previous frame.
+// "Monitor de CPU": the same idea as the RAM Monitor, for the processor. The shared collector
+// (scripts/collector.ps1, shared by every monitor through the hub in util.js) sends a
+// frame every 2 s with the load of every logical processor, the user/kernel/interrupt/DPC split,
+// the clock, the scheduler counters and the processes that used the most CPU since the previous
+// frame.
 T.Widget {
     id: widget
 
@@ -22,7 +23,7 @@ T.Widget {
 
     // ---------- settings ----------
     readonly property int tab: settings.tab ?? 0
-    readonly property int refreshMs: settings.interval ?? 2000
+    readonly property int refreshMs: U.COLLECTOR_MS
     readonly property bool compact: settings.compact ?? false
     readonly property bool popupOn: settings.popup ?? false
     readonly property bool sound: settings.sound ?? true
@@ -37,8 +38,10 @@ T.Widget {
     property var sys: null          // queue, ctx, calls, procs, threads, uptime
     property real selfCost: 0
     property var history: []        // { t, k }
-    property real temperature: 0
-    property string buffer: ""
+    property real sysTemp: 0        // system data source (needs a readable sensor)
+    property var sensors: null      // LibreHardwareMonitor / OpenHardwareMonitor, through the collector
+    readonly property real temperature: sensors && sensors.cpu > 0 ? Number(sensors.cpu) : sysTemp
+    readonly property string tempSource: sensors && sensors.cpu > 0 ? String(sensors.src) : sysTemp > 0 ? "sensor do Windows" : ""
     property string updatedAt: ""
     property real lastFrame: 0
     property real startedAt: Date.now()
@@ -135,15 +138,10 @@ T.Widget {
 
     // ---------- data ----------
 
-    NVG.DataSource {
-        id: dsCpu
-        configuration: U.command("powershell.exe",
-                                 "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand " +
-                                 U.encodePs(U.cpuLoop(widget.refreshMs)), 1000, null, true)
-    }
-    NVG.DataSourceRawOutput {
-        source: dsCpu
-        onResultChanged: widget.onOutput(result)
+    // the collector hub (util.js): one PowerShell for every monitor widget
+    CollectorClient {
+        id: collector
+        onFrameArrived: widget.onFrame(f)
     }
 
     // the temperature only exists when the system data source can read it (often needs a sensor driver)
@@ -156,7 +154,7 @@ T.Widget {
         source: dsTemp
         onResultChanged: {
             const v = Number(result);
-            widget.temperature = isFinite(v) && v > 0 && v < 150 ? v : 0;
+            widget.sysTemp = isFinite(v) && v > 0 && v < 150 ? v : 0;
         }
     }
 
@@ -164,22 +162,18 @@ T.Widget {
         interval: 5000
         running: true
         repeat: true
-        onTriggered: widget.now = Date.now()
+        onTriggered: {
+            widget.now = Date.now();
+        }
     }
 
-    function onOutput(result) {
-        let text = String(result);
-        const nl = text.indexOf("\n");          // drop the time stamp added by STAMPED_READ
-        if (nl >= 0)
-            text = text.substr(nl + 1);
-        const r = U.takeFramed(buffer, text);
-        buffer = r.buffer;
-        if (r.payload === null)
+    // o = { info: { cpu, gpus }, cpu: { total, cores, top, first, self, interval, sys }, sensors }
+    function onFrame(f) {
+        const o = f.cpu;
+        if (!o.total)
             return;
-        const o = U.parse(r.payload);
-        if (!o || !o.total)
-            return;
-        info = o.info || info;
+        info = (f.info && f.info.cpu) || info;
+        sensors = f.sensors || null;
         total = o.total;
         cores = o.cores || [];
         sys = o.sys || null;
@@ -275,12 +269,6 @@ T.Widget {
             MenuItem { text: (widget.tab === 0 ? "● " : "○ ") + "Resumo"; onTriggered: widget.setTab(0) }
             MenuItem { text: (widget.tab === 1 ? "● " : "○ ") + "Processos"; onTriggered: widget.setTab(1) }
             MenuItem { text: (widget.tab === 2 ? "● " : "○ ") + "Sistema"; onTriggered: widget.setTab(2) }
-        }
-        Menu {
-            title: "Atualizar a cada"
-            MenuItem { text: (widget.refreshMs === 1000 ? "● " : "○ ") + "1 s"; onTriggered: widget.settings.interval = 1000 }
-            MenuItem { text: (widget.refreshMs === 2000 ? "● " : "○ ") + "2 s"; onTriggered: widget.settings.interval = 2000 }
-            MenuItem { text: (widget.refreshMs === 5000 ? "● " : "○ ") + "5 s"; onTriggered: widget.settings.interval = 5000 }
         }
         MenuItem {
             text: (widget.compact ? "☑ " : "☐ ") + "Modo compacto"
@@ -789,9 +777,9 @@ T.Widget {
 
                             Stat { width: (parent.width - 16) / 2; label: "Clock atual (estimado)"; value: widget.clockMHz > 0 ? widget.ghz(widget.clockMHz) : "—" }
                             Stat { width: (parent.width - 16) / 2; label: "Clock base"; value: widget.info ? widget.ghz(widget.info.maxMHz) : "—" }
-                            Stat { width: (parent.width - 16) / 2; label: "Temperatura"; value: widget.temperature > 0 ? Math.round(widget.temperature) + " °C" : "sem sensor"
+                            Stat { width: (parent.width - 16) / 2; label: "Temperatura"; value: widget.temperature > 0 ? Math.round(widget.temperature) + " °C" : "sem sensor (veja Sistema)"
                                    valueColor: widget.temperature >= 80 ? U.C.warn : widget.temperature > 0 ? U.C.text : U.C.faint }
-                            Stat { width: (parent.width - 16) / 2; label: "Custo deste monitor"; value: widget.waiting ? "—" : U.comma(widget.selfCost.toFixed(1)) + "%" }
+                            Stat { width: (parent.width - 16) / 2; label: "Custo do coletor"; value: widget.waiting ? "—" : U.comma(widget.selfCost.toFixed(1)) + "%" }
                         }
 
                         Text {
@@ -851,7 +839,7 @@ T.Widget {
                                 y: 3
                                 width: parent.width - 150
                                 elide: Text.ElideRight
-                                text: p.name + (p.count > 1 ? "  ×" + p.count : "") + (widget.isSelf(p) ? "  (este monitor)" : "")
+                                text: p.name + (p.count > 1 ? "  ×" + p.count : "") + (widget.isSelf(p) ? "  (coletor RAMScan)" : "")
                                 color: U.C.text
                                 font.pixelSize: 11
                                 font.bold: index === 0
@@ -1000,12 +988,18 @@ T.Widget {
                             columnSpacing: 16
 
                             Stat { width: (parent.width - 16) / 2; label: "Intervalo"; value: widget.duration(widget.refreshMs) }
-                            Stat { width: (parent.width - 16) / 2; label: "Custo deste monitor"; value: widget.waiting ? "—" : U.comma(widget.selfCost.toFixed(1)) + "% da CPU" }
+                            Stat { width: (parent.width - 16) / 2; label: "Custo do coletor"; value: widget.waiting ? "—" : U.comma(widget.selfCost.toFixed(1)) + "% da CPU" }
+                            Stat { width: (parent.width - 16) / 2; label: "Fonte"; value: collector.owner ? "este widget roda o coletor" : "compartilhada"
+                                   valueColor: U.C.text }
+                            Stat { width: (parent.width - 16) / 2; label: "Temperatura"; value: widget.tempSource || "sem sensor"
+                                   valueColor: widget.tempSource ? U.C.text : U.C.faint }
                         }
 
                         Text {
                             width: parent.width
-                            text: "Um PowerShell fica rodando fora do SAO Utils e manda os números a cada intervalo; ele fecha sozinho quando o SAO Utils fecha."
+                            text: "Um único PowerShell (o coletor) roda fora do SAO Utils e serve os monitores de CPU, GPU e RAM; ele fecha sozinho quando o SAO Utils fecha. " +
+                                  "Widgets ligados ao coletor agora: " + collector.members + ". " +
+                                  (widget.tempSource ? "" : "Para ver a temperatura, deixe o LibreHardwareMonitor aberto (como administrador): o coletor lê os sensores dele sozinho.")
                             color: U.C.faint
                             font.pixelSize: 9
                             wrapMode: Text.WordWrap

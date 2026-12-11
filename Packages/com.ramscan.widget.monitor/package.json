@@ -1,15 +1,15 @@
 {
     "name": "com.ramscan.widget.monitor",
-    "version": "0.7.0",
+    "version": "0.9.0",
 
     "title": {
-        "en": "RAM & CPU Monitor (Detailed)",
-        "pt": "Monitor de RAM e CPU (Detalhado)"
+        "en": "RAM, CPU & GPU Monitor (Detailed)",
+        "pt": "Monitor de RAM, CPU e GPU (Detalhado)"
     },
 
     "description": {
-        "en": "Detailed memory and processor widgets. RAM: physical RAM composition, commit charge, page file, kernel pools, history chart, every running process with growth tracking and leak alerts. CPU: load history, every logical processor, user/kernel/interrupt/DPC split, clock, scheduler queue, the processes using the CPU and alerts.",
-        "pt": "Widgets detalhados de memória e processador. RAM: composição da RAM física, memória comprometida, arquivo de paginação, pools do kernel, gráfico de histórico, todos os processos com rastreamento de crescimento e alertas de vazamento. CPU: histórico de uso, cada thread lógico, divisão usuário/kernel/interrupções/DPC, clock, fila do agendador, os processos que usam a CPU e alertas."
+        "en": "Detailed memory and processor widgets. RAM: physical RAM composition, commit charge, page file, kernel pools, history chart, every running process with growth tracking and leak alerts. CPU: load history, every logical processor, user/kernel/interrupt/DPC split, clock, scheduler queue, the processes using the CPU and alerts. GPU: engines, video memory, the programs using the card and sensors. One shared collector outside SAO Utils feeds all three.",
+        "pt": "Widgets detalhados de memória e processador. RAM: composição da RAM física, memória comprometida, arquivo de paginação, pools do kernel, gráfico de histórico, todos os processos com rastreamento de crescimento e alertas de vazamento. CPU: histórico de uso, cada thread lógico, divisão usuário/kernel/interrupções/DPC, clock, fila do agendador, os processos que usam a CPU e alertas. GPU: motores, memória de vídeo, os programas que usam a placa e sensores. Um único coletor fora do SAO Utils alimenta os três."
     },
 
     "author": { "name": "RAMScan" },
@@ -39,6 +39,25 @@
             },
             "preview": "Images/cpu.png",
             "entry": "qml/CpuWidget.qml"
+        },
+        {
+            "location": "/widget/gpu",
+            "catalog": "widget",
+            "title": {
+                "en": "GPU Monitor",
+                "pt": "Monitor de GPU"
+            },
+            "preview": "Images/gpu.png",
+            "entry": "qml/GpuWidget.qml"
+        },
+        {
+            "location": "/data",
+            "catalog": "data",
+            "title": {
+                "en": "RAMScan Sensors",
+                "pt": "Sensores RAMScan"
+            },
+            "entry": "qml/MonitorData.qml"
         }
     ]
 }

@@ -259,114 +259,210 @@ var PROCESSES = [
     "Out-Framed $out"
 ].join("\n");
 
-// CPU Monitor: ONE PowerShell process that stays running (custom-command mode 1) and prints a
-// frame every `ms` milliseconds: per-core load, user/kernel/interrupt/DPC split, clock, system
-// counters and the processes that used the most CPU since the previous frame. All of it runs
-// outside SAO Utils, so the WMI leak does not apply. The loop ends on its own when its parent
-// (SAO Utils) is gone.
-// Per-process CPU time comes from one NtQuerySystemInformation call (~7 ms): reading
-// Get-Process TotalProcessorTime costs ~2 s of CPU per pass (one exception per protected process).
-var RS_PROC = [
-    "Add-Type -TypeDefinition @'",
-    "using System;",
-    "using System.Collections.Generic;",
-    "using System.Runtime.InteropServices;",
-    "public static class RsProc {",
-    "  [DllImport(\"ntdll.dll\")] static extern int NtQuerySystemInformation(int c, IntPtr b, int l, out int r);",
-    "  static IntPtr buf = IntPtr.Zero; static int size = 0;",
-    "  public class P { public int Id; public string Name; public long Cpu; public int Threads; }",
-    "  public static List<P> Snap() {",
-    "    var list = new List<P>();",
-    "    int need;",
-    "    for (int tries = 0; ; tries++) {",
-    "      if (size == 0) { size = 1 << 20; buf = Marshal.AllocHGlobal(size); }",
-    "      if (NtQuerySystemInformation(5, buf, size, out need) == 0) break;",
-    "      if (tries == 4) return list;",
-    "      Marshal.FreeHGlobal(buf); size = Math.Max(size * 2, need + 65536); buf = Marshal.AllocHGlobal(size);",
-    "    }",
-    "    long off = 0;",
-    "    while (true) {",
-    "      IntPtr e = new IntPtr(buf.ToInt64() + off);",
-    "      int next = Marshal.ReadInt32(e, 0);",
-    "      var p = new P();",
-    "      p.Threads = Marshal.ReadInt32(e, 4);",
-    "      p.Cpu = Marshal.ReadInt64(e, 40) + Marshal.ReadInt64(e, 48);",
-    "      int len = Marshal.ReadInt16(e, 56) & 0xFFFF;",
-    "      IntPtr s = Marshal.ReadIntPtr(e, 64);",
-    "      p.Name = (len > 0 && s != IntPtr.Zero) ? Marshal.PtrToStringUni(s, len / 2) : \"Idle\";",
-    "      p.Id = (int)Marshal.ReadIntPtr(e, 80).ToInt64();",
-    "      list.Add(p);",
-    "      if (next == 0) break;",
-    "      off += next;",
-    "    }",
-    "    return list;",
-    "  }",
-    "}",
-    "'@"
-].join("\n");
+// ---------- shared collector (CPU, GPU, processes, sensors) ----------
+//
+// ONE PowerShell process (scripts/collector.ps1) stays running outside SAO Utils (custom-command
+// mode 1) and prints a frame every 2 s. It is started by the "Sensores RAMScan" data source
+// (MonitorData.qml) and read by the CPU, GPU and RAM monitors; a widget only starts its own copy
+// when the shared one does not answer. The script lives in a file because it is too long for a
+// command line (-EncodedCommand is limited to ~32 K characters).
 
-function cpuLoop(ms) {
-    return [
-        "$ErrorActionPreference = 'SilentlyContinue'",
-        "$ProgressPreference = 'SilentlyContinue'",
-        RS_PROC,
-        "$wait = " + Math.max(1000, Math.round(ms)),
-        "$cim = New-CimSession",
-        "function Send-Frame($obj) {",
-        "  $j = ConvertTo-Json -InputObject $obj -Compress -Depth 4",
-        "  $j = [regex]::Replace($j, '[^\\x00-\\x7F]', { param($m) '\\u{0:x4}' -f [int][char]$m.Value })",
-        "  try {",
-        "    [Console]::Out.Write('@@BEGIN' + [char]10 + $j + [char]10 + '@@END' + [char]10)",
-        "    [Console]::Out.Flush()",
-        "  } catch { exit }",
-        "}",
-        "$parent = (Get-CimInstance Win32_Process -Filter ('ProcessId=' + $PID)).ParentProcessId",
-        "$cpus = @(Get-CimInstance Win32_Processor)",
-        "$c = $cpus[0]",
-        "$info = [pscustomobject]@{ name = ([string]$c.Name).Trim(); vendor = $c.Manufacturer; sockets = $cpus.Count;",
-        "  cores = [int]($cpus | Measure-Object NumberOfCores -Sum).Sum; threads = [int]($cpus | Measure-Object NumberOfLogicalProcessors -Sum).Sum;",
-        "  maxMHz = $c.MaxClockSpeed; l2 = $c.L2CacheSize; l3 = $c.L3CacheSize; virt = $c.VirtualizationFirmwareEnabled; self = $PID }",
-        "$n = [Environment]::ProcessorCount",
-        "$qCores = 'SELECT Name, PercentProcessorTime, PercentUserTime, PercentPrivilegedTime, PercentInterruptTime, PercentDPCTime, ProcessorFrequency, PercentProcessorPerformance FROM Win32_PerfFormattedData_Counters_ProcessorInformation'",
-        "$qSys = 'SELECT ProcessorQueueLength, ContextSwitchesPersec, SystemCallsPersec, Processes, Threads, SystemUpTime FROM Win32_PerfFormattedData_PerfOS_System'",
-        "$prev = @{}",
-        "$sw = [Diagnostics.Stopwatch]::StartNew()",
-        "$last = 0",
-        "while ($true) {",
-        "  $t0 = $sw.ElapsedMilliseconds",
-        "  if ($parent -and -not (Get-Process -Id $parent)) { break }",
-        "  $cores = @(); $total = $null",
-        "  foreach ($p in Get-CimInstance -CimSession $cim -Query $qCores) {",
-        "    $o = [pscustomobject]@{ n = [string]$p.Name; t = [int]$p.PercentProcessorTime; u = [int]$p.PercentUserTime; k = [int]$p.PercentPrivilegedTime;",
-        "      i = [int]$p.PercentInterruptTime; d = [int]$p.PercentDPCTime; f = [int]$p.ProcessorFrequency; perf = [int]$p.PercentProcessorPerformance }",
-        "    if ($p.Name -eq '_Total') { $total = $o } elseif ($p.Name -notlike '*_Total') { $cores += $o }",
-        "  }",
-        "  $cores = @($cores | Sort-Object { [int]($_.n.Split(',')[0]) }, { [int]($_.n.Split(',')[1]) })",
-        "  $s = Get-CimInstance -CimSession $cim -Query $qSys | Select-Object -First 1",
-        "  $now = $sw.ElapsedMilliseconds; $dt = [math]::Max(1, $now - $last); $last = $now",
-        "  $cur = @{}; $agg = @{}; $selfMs = 0",
-        "  foreach ($p in [RsProc]::Snap()) {",
-        "    $cur[$p.Id] = $p.Cpu",
-        "    if ($p.Id -eq 0 -or -not $prev.ContainsKey($p.Id)) { continue }",
-        "    $d = ($p.Cpu - $prev[$p.Id]) / 10000",
-        "    if ($p.Id -eq $PID) { $selfMs = $d }",
-        "    if ($d -le 0) { continue }",
-        "    $k = $p.Name -replace '[.]exe$', ''",
-        "    $a = $agg[$k]",
-        "    if (-not $a) { $a = [pscustomobject]@{ name = $k; ms = 0.0; count = 0; pid = $p.Id; top = 0.0; threads = 0 }; $agg[$k] = $a }",
-        "    $a.ms += $d; $a.count++; $a.threads += $p.Threads",
-        "    if ($d -gt $a.top) { $a.top = $d; $a.pid = $p.Id }",
-        "  }",
-        "  $first = $prev.Count -eq 0",
-        "  $prev = $cur",
-        "  $top = @($agg.Values | Sort-Object ms -Descending | Select-Object -First 12 | ForEach-Object {",
-        "    [pscustomobject]@{ name = $_.name; pid = $_.pid; count = $_.count; threads = $_.threads; cpu = [math]::Round(100 * $_.ms / ($dt * $n), 1) } })",
-        "  Send-Frame ([pscustomobject]@{ info = $info; total = $total; cores = $cores; top = $top; first = $first;",
-        "    self = [math]::Round(100 * $selfMs / ($dt * $n), 2); interval = $dt;",
-        "    sys = [pscustomobject]@{ queue = [int]$s.ProcessorQueueLength; ctx = [double]$s.ContextSwitchesPersec; calls = [double]$s.SystemCallsPersec;",
-        "      procs = [int]$s.Processes; threads = [int]$s.Threads; uptime = [double]$s.SystemUpTime } })",
-        "  $rest = $wait - ($sw.ElapsedMilliseconds - $t0)",
-        "  if ($rest -gt 50) { Start-Sleep -Milliseconds $rest }",
-        "}"
-    ].join("\n");
+var COLLECTOR_MS = 2000;
+
+// "file:///D:/a%20b/c.ps1" -> "D:\a b\c.ps1"
+function localPath(url) {
+    var s = String(url || "");
+    if (s.indexOf("file:///") === 0)
+        s = s.substr(8);
+    else if (s.indexOf("file:") === 0)
+        s = s.substr(5);
+    try {
+        s = decodeURIComponent(s);
+    } catch (e) {
+    }
+    return s.split("/").join("\\");
+}
+
+// Data source configuration that runs the collector. `scriptUrl` is Qt.resolvedUrl() of
+// scripts/collector.ps1, taken by the caller (a .pragma library has no URL of its own).
+function collectorSource(scriptUrl, nonce) {
+    return command("powershell.exe",
+                   "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" +
+                   localPath(scriptUrl) + "\" " + COLLECTOR_MS,
+                   1000, null, true, nonce);
+}
+// Every complete "@@BEGIN … @@END" payload in buffer + chunk, oldest first, plus what is left
+// (an incomplete frame). Unlike takeFramed() it does not drop frames that arrive together.
+function takeFrames(buffer, chunk) {
+    var b = String(buffer || "") + String(chunk || "");
+    var out = [];
+    while (true) {
+        var s = b.indexOf("@@BEGIN");
+        if (s < 0) { b = ""; break; }
+        var e = b.indexOf("@@END", s);
+        if (e < 0) { b = b.substr(s); break; }
+        out.push(b.substring(s + 7, e).trim());
+        b = b.substr(e + 5);
+    }
+    if (b.length > 4 * MB)
+        b = "";
+    return { buffer: b, frames: out };
+}
+
+// Drops the time stamp line that STAMPED_READ puts in front of the raw output.
+function unstamp(result) {
+    var text = String(result || "");
+    var nl = text.indexOf("\n");
+    return nl >= 0 ? text.substr(nl + 1) : text;
+}
+
+// ---------- hub: ONE collector for every widget of this package ----------
+//
+// SAO Utils creates one instance of a data source (T.Data) per widget that reads it, so reading
+// the collector through "Sensores RAMScan" still started one PowerShell per widget (seen on
+// 11/12: two collectors for the CPU and RAM monitors). A .pragma library is loaded once per QML
+// engine and shared by everything that imports it, so the sharing happens here instead: every
+// CollectorClient.qml joins the hub, exactly one of them (the owner) runs the collector, and the
+// hub hands each frame to all of them. When the owner goes away (widget removed) or its collector
+// goes silent for 30 s, another client takes over.
+
+var hub = { seq: 0, owner: "", clients: {}, frame: null, procs: "", sessions: [], at: 0, started: 0, count: 0 };
+
+function hubElect(key) {
+    var old = hub.clients[hub.owner];
+    if (old && hub.owner !== key) {
+        try { old.setOwner(false); } catch (e) { delete hub.clients[hub.owner]; }
+    }
+    hub.owner = "";
+    if (!key || !hub.clients[key])
+        for (var k in hub.clients) { key = k; break; }
+    if (!key || !hub.clients[key])
+        return;
+    hub.owner = key;
+    hub.started = Date.now();
+    try {
+        hub.clients[key].setOwner(true);
+    } catch (e) {
+        delete hub.clients[key];
+        hub.owner = "";
+        hubElect("");
+    }
+}
+
+function hubJoin(client) {
+    var key = "c" + (++hub.seq);
+    hub.clients[key] = client;
+    if (!hub.owner || !hub.clients[hub.owner]) {
+        hubElect(key);
+    } else {
+        // late joiner: hand over what the others already have
+        try {
+            if (hub.frame) client.deliver("frame", hub.frame);
+            if (hub.procs) client.deliver("procs", hub.procs);
+        } catch (e) {
+        }
+    }
+    return key;
+}
+
+function hubLeave(key) {
+    delete hub.clients[key];
+    if (hub.owner === key) {
+        hub.owner = "";
+        hubElect("");
+    }
+}
+
+// every client calls this every few seconds
+function hubCheck(key) {
+    if (!hub.owner || !hub.clients[hub.owner]) {
+        hubElect(key);
+        return;
+    }
+    if (key !== hub.owner && Date.now() - Math.max(hub.at, hub.started) > 30000)
+        hubElect(key);      // the owner's collector is silent: take over
+}
+
+function hubIsOwner(key) {
+    return key !== "" && hub.owner === key;
+}
+
+function hubClients() {
+    var n = 0;
+    for (var k in hub.clients) ++n;
+    return n;
+}
+
+// payload of one frame from the owner's collector: "{…}" (CPU, GPU, sensors, game),
+// "P[…]" (process list) or "S{…}" (summary of a game session that just ended)
+function hubPublish(key, payload) {
+    if (key !== hub.owner)
+        return;
+    var kind, data;
+    var c = payload.charAt(0);
+    if (c === "P") {
+        kind = "procs";
+        data = payload.substr(1);
+        hub.procs = data;
+    } else if (c === "S") {
+        kind = "session";
+        data = parse(payload.substr(1));
+        if (!data)
+            return;
+    } else {
+        data = parse(payload);
+        if (!data || !data.cpu)
+            return;
+        kind = "frame";
+        if (data.sessions)
+            hub.sessions = data.sessions;
+        else
+            data.sessions = hub.sessions;
+        hub.frame = data;
+        hub.at = Date.now();
+        hub.count++;
+        // light mode while a game runs: the widgets redraw every other frame (4 s)
+        if (data.game && hub.count % 2)
+            return;
+    }
+    for (var k in hub.clients) {
+        try {
+            hub.clients[k].deliver(kind, data);
+        } catch (e) {
+            delete hub.clients[k];
+        }
+    }
+}
+
+// Data source "Sensores RAMScan" (MonitorData.qml), for the HP-Bar and the HUD Custom:
+// values cpu, gpu, vram, cpu-temp, gpu-temp.
+var SENSORS_URL = "nvg://monitor.widget.ramscan.com/data";
+
+// ---------- game sessions ----------
+
+// "Lento" etc. for a session summary's verdict
+var VERDICTS = {
+    gpu: "GPU no limite (a placa segurou o FPS)",
+    cpu: "CPU limitando (um núcleo no máximo com a GPU sobrando)",
+    vram: "memória de vídeo cheia",
+    capped: "nem CPU nem GPU no limite (FPS travado pelo jogo ou V-Sync)",
+    mixed: "sem gargalo dominante"
+};
+
+function hm(seconds) {
+    var m = Math.floor(seconds / 60);
+    if (m < 1)
+        return "<1 min";
+    return m < 60 ? m + " min" : Math.floor(m / 60) + " h " + pad(m % 60) + " min";
+}
+
+// three short lines for the SAO popup (it shows about three)
+function sessionText(s) {
+    var temps = [];
+    if (s.cpuTemp > 0) temps.push("CPU " + s.cpuTemp + " °C");
+    if (s.gpuTemp > 0) temps.push("GPU " + s.gpuTemp + " °C");
+    return "CPU média " + s.cpuAvg + "% (pico " + s.cpuMax + "%) · GPU média " + s.gpuAvg + "% (pico " + s.gpuMax + "%)\n" +
+           (s.pingAvg >= 0 ? "Ping médio " + s.pingAvg + " ms, perda " + comma(s.pingLoss) + "%" : "Sem resposta de ping") +
+           (temps.length ? " · máx. " + temps.join(", ") : "") + "\n" +
+           "Gargalo: " + (VERDICTS[s.verdict] || s.verdict);
 }

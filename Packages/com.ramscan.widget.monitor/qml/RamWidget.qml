@@ -22,14 +22,21 @@ T.Widget {
     readonly property int rowLimit: settings.rowLimit ?? 30
     readonly property int tab: settings.tab ?? 0
     readonly property bool showDiagnostics: settings.showDiagnostics ?? false
-    // memory test modes: "all" = everything, "ps" = process list through PowerShell (outside SAO Utils),
+    // collection modes: "shared" = process list from the shared collector (scripts/collector.ps1,
+    // outside SAO Utils, no WMI), "all" = WMI inside SAO Utils, "ps" = one PowerShell per query,
     // "noproc" = no process queries, "none" = no WMI at all
-    readonly property string collect: settings.collect ?? "all"
+    readonly property string collect: settings.collect ?? "shared"
     readonly property int procInterval: settings.procInterval ?? 5000
     readonly property bool wantMemory: collect !== "none"
-    readonly property bool psProcesses: collect === "ps"
+    readonly property bool sharedProcesses: collect === "shared"
+    // when the shared collector stays silent, fall back to one PowerShell per query
+    property bool sharedSilent: false
+    property real sharedProcsAt: 0
+    property real sharedTakenAt: 0
+    readonly property bool psProcesses: collect === "ps" || (sharedProcesses && sharedSilent)
     readonly property bool wmiProcesses: collect === "all"
-    readonly property bool wantProcesses: wmiProcesses || psProcesses
+    readonly property bool wantProcesses: wmiProcesses || psProcesses || sharedProcesses
+    readonly property bool normalMode: collect === "all" || collect === "ps" || collect === "shared"
     readonly property bool sound: settings.sound ?? true
     property string psBuffer: ""
     // The process query is what makes SAO Utils grow (~0.5 MB per query, measured 06/12),
@@ -341,7 +348,8 @@ T.Widget {
         MenuSeparator {}
         Menu {
             title: "Teste de memória (coleta)"
-            MenuItem { text: (widget.collect === "all" ? "● " : "○ ") + "Tudo ligado (normal)"; onTriggered: widget.settings.collect = "all" }
+            MenuItem { text: (widget.collect === "shared" ? "● " : "○ ") + "Coletor compartilhado (recomendado)"; onTriggered: widget.settings.collect = "shared" }
+            MenuItem { text: (widget.collect === "all" ? "● " : "○ ") + "WMI dentro do SAO Utils (antigo)"; onTriggered: widget.settings.collect = "all" }
             MenuItem { text: (widget.collect === "ps" ? "● " : "○ ") + "Processos via PowerShell (fora do SAO Utils)"; onTriggered: widget.settings.collect = "ps" }
             MenuItem { text: (widget.collect === "noproc" ? "● " : "○ ") + "Sem lista de processos"; onTriggered: widget.settings.collect = "noproc" }
             MenuItem { text: (widget.collect === "none" ? "● " : "○ ") + "Tudo pausado"; onTriggered: widget.settings.collect = "none" }
@@ -412,6 +420,46 @@ T.Widget {
             widget.paths = map;
         }
     }
+
+    // Same list from the collector hub (util.js): read from native APIs by the one PowerShell that
+    // also serves the CPU and GPU monitors, every 6 s. Taken at the chosen interval while the
+    // Processes tab is open, otherwise once a minute.
+    Loader {
+        active: widget.sharedProcesses
+        sourceComponent: Component {
+            CollectorClient {
+                onProcsArrived: widget.onSharedProcesses(text)
+            }
+        }
+    }
+    function onSharedProcesses(text) {
+        if (!widget.sharedProcesses || text.charAt(0) !== "[")
+            return;
+        const t = Date.now();
+        widget.sharedProcsAt = t;
+        widget.sharedSilent = false;
+        if (widget.sharedTakenAt && t - widget.sharedTakenAt < widget.activeProcInterval - 500)
+            return;
+        widget.sharedTakenAt = t;
+        const a = U.parse(text) || [];
+        const map = {};
+        for (let i = 0; i < a.length; ++i) {
+            if (a[i].ExecutablePath)
+                map[U.num(a[i].ProcessId)] = String(a[i].ExecutablePath);
+        }
+        widget.paths = map;
+        widget.onProcesses(text);
+    }
+    Timer {
+        interval: 10000
+        running: widget.sharedProcesses
+        repeat: true
+        onTriggered: {
+            const since = widget.sharedProcsAt || widget.startedAtMs;
+            widget.sharedSilent = Date.now() - since > 70000;
+        }
+    }
+    readonly property real startedAtMs: Date.now()
 
     // Same list through PowerShell (Get-CimInstance in its own process): the WMI leak stays in a
     // process that ends after each query. Costs about 1.5 s of CPU per run, so at least 15 s apart.
@@ -718,12 +766,12 @@ T.Widget {
                     y: 25
                     width: parent.width - 110
                     elide: Text.ElideRight
-                    text: widget.collect !== "all" && widget.collect !== "ps" ? "MODO DE TESTE: " + (widget.collect === "none" ? "coleta pausada" : "sem lista de processos") : widget.dataError ? "Sem dados: confira se a extensão “WMI Data” está ativa."
+                    text: !widget.normalMode ? "MODO DE TESTE: " + (widget.collect === "none" ? "coleta pausada" : "sem lista de processos") : widget.dataError ? "Sem dados: confira se a extensão “WMI Data” está ativa."
                                            : (widget.stats.count + " processos  ·  " +
                                               U.thousands(widget.stats.threads) + " threads  ·  " +
                                               U.thousands(widget.stats.handles) + " handles  ·  " +
                                               widget.updatedAt)
-                    color: (widget.dataError || (widget.collect !== "all" && widget.collect !== "ps")) ? U.C.warn : U.C.dim
+                    color: (widget.dataError || !widget.normalMode) ? U.C.warn : U.C.dim
                     font.pixelSize: 10
                 }
 

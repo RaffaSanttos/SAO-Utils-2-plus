@@ -16,6 +16,10 @@ var C = {
     track:   "#263238"
 };
 
+// Messages between the "Ações do PC" action and the widgets (a .pragma library is shared by
+// everything in the QML engine). healthRequest: Date.now() of the last "Verificar saúde agora".
+var bus = { healthRequest: 0, healthWidgets: 0 };
+
 var GB = 1024 * 1024 * 1024;
 var MB = 1024 * 1024;
 

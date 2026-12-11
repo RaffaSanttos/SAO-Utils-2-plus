@@ -1,13 +1,13 @@
 {
     "name": "com.ramscan.toolkit",
-    "version": "0.1.3",
+    "version": "0.3.0",
     "title": {
         "en": "RAMScan Toolkit",
         "pt": "Kit RAMScan"
     },
     "description": {
-        "en": "Steam games launcher, network & disk monitor, Pomodoro timer, PC status data source (commit, RAM, page file), PC actions and an HP-Bar preset for PC health.",
-        "pt": "Launcher de jogos da Steam, monitor de rede e disco, Pomodoro, fonte de dados do PC (commit, RAM, paginação), ações do PC e um preset de Barra de HP com a saúde do PC."
+        "en": "Steam games launcher with session time, network monitor with latency analysis for games, disk space and health, Windows health (pending restart, antivirus, firewall, updates, startup programs), Pomodoro timer, PC status data source (commit, RAM, page file), PC actions and an HP-Bar preset for PC health.",
+        "pt": "Launcher de jogos da Steam com tempo de sessão, monitor de rede com análise de latência para jogos, espaço e saúde dos discos, saúde do Windows (reinício pendente, antivírus, firewall, atualizações, programas da inicialização), Pomodoro, fonte de dados do PC (commit, RAM, paginação), ações do PC e um preset de Barra de HP com a saúde do PC."
     },
     "author": {
         "name": "RAMScan"
@@ -64,6 +64,16 @@
             },
             "preview": "Images/timer.png",
             "entry": "qml/TimerWidget.qml"
+        },
+        {
+            "location": "/widget/health",
+            "catalog": "widget",
+            "title": {
+                "en": "Windows Health",
+                "pt": "Saúde do Windows"
+            },
+            "preview": "Images/health.png",
+            "entry": "qml/HealthWidget.qml"
         },
         {
             "location": "/preset/hp-pc",

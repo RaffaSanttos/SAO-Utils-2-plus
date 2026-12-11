@@ -2,6 +2,9 @@ import NERvGear 1.0 as NVG
 import NERvGear.Preferences 1.0
 import NERvGear.Templates 1.0 as T
 
+import "kit.js" as K
+import "scripts.js" as S
+
 // Action "Ações do PC": shortcuts for the launcher menu, Quick Launch and Quick Menu widgets.
 T.Action {
     id: thiz
@@ -22,11 +25,14 @@ T.Action {
         { label: "Limpeza de Disco", run: () => NVG.SystemCall.execute("cleanmgr", "") },
         { label: "Configurações de armazenamento", run: () => NVG.SystemCall.execute("explorer", "ms-settings:storagesense") },
         { label: "Encerrar programa (nome do .exe)", arg: "Programa, ex.: chrome.exe", run: closeProgram },
-        { label: "Abrir jogo da Steam (AppID)", arg: "AppID, ex.: 12210", run: launchSteam }
+        { label: "Abrir jogo da Steam (AppID)", arg: "AppID, ex.: 12210", run: launchSteam },
+        { label: "Abrir LibreHardwareMonitor (temperaturas)", arg: "Caminho do .exe (opcional, ele procura sozinho)", run: openLhm },
+        { label: "Liberar memória em espera (pede administrador)", run: purgeStandby },
+        { label: "Verificar a saúde do Windows agora", run: checkHealth }
     ]
 
     title: "Ações do PC (RAMScan)"
-    description: "Atalhos do Windows: gerenciador de tarefas, plano de energia, DNS, encerrar programa, abrir jogo da Steam"
+    description: "Atalhos do Windows: gerenciador de tarefas, plano de energia, DNS, encerrar programa, abrir jogo da Steam, LibreHardwareMonitor, memória em espera, saúde do Windows"
 
     function closeProgram(arg) {
         let name = String(arg || "").trim().replace(/"/g, "");
@@ -47,6 +53,31 @@ T.Action {
         if (!id)
             return false;
         NVG.SystemCall.execute("explorer", "steam://rungameid/" + id);
+        return true;
+    }
+
+    function hiddenPowerShell(script) {
+        NVG.SystemCall.execute("powershell.exe", "-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand " + K.encodePs(script));
+    }
+
+    function openLhm(arg) {
+        hiddenPowerShell(S.openLhm(arg));
+        return true;
+    }
+
+    function purgeStandby() {
+        hiddenPowerShell(S.elevated(S.PURGE_STANDBY));
+        return true;
+    }
+
+    // the "Saúde do Windows" widget watches K.bus and checks at once, with a popup of the result
+    function checkHealth() {
+        if (!K.bus.healthWidgets) {
+            NVG.SystemCall.messageBox({ title: "Saúde do Windows",
+                                        text: "Adicione o widget “Saúde do Windows” (Kit RAMScan) para usar esta ação.", modal: false });
+            return false;
+        }
+        K.bus.healthRequest = Date.now();
         return true;
     }
 

@@ -88,6 +88,8 @@ Dá para publicar pacotes `.nvg` na Oficina do SAO Utils, mas é preciso uma con
 | 0.5.2 | resumo de 3 linhas no popup + OK leva para a aba Avisos |
 | 0.6.0 | som SAO nos avisos (desligável) + modo "Processos via PowerShell (fora do SAO Utils)" |
 | 0.7.0 | novo widget **Monitor de CPU** no mesmo pacote; `package.json` regravado (a descrição em pt estava com acentos em codificação dupla) |
+| 0.8.0 | novo **Monitor de GPU**; fonte de dados **Sensores RAMScan** com o **coletor único** (`scripts/collector.ps1`) para CPU, GPU e a lista de processos da RAM; temperaturas do LibreHardwareMonitor |
+| 0.9.0 | **hub** no `util.js` (um coletor de verdade para todos os widgets); aba **Jogos** no Monitor de GPU (gargalo ao vivo, últimas sessões); resumo da sessão ao fechar o jogo; coleta leve durante o jogo |
 
 # Descobertas (07/12/2026): estendendo o SAO Utils além de widgets
 
@@ -158,3 +160,32 @@ Dá para publicar pacotes `.nvg` na Oficina do SAO Utils, mas é preciso uma con
   - O texto tem área de ~210×130 px, em fonte de 15 px.
   - A imagem é um `NVG.ImageSource` de até 210×210 px. O `menu.xml` aceita `<image>` com uma URL `file:///` (texto puro, como o `<label>`).
   - O `menu.xml` só é regravado quando o menu é editado. Os XML dos widgets são regravados quando o widget muda (mover, editar), por isso edite com o SAO Utils recém-aberto e reinicie logo em seguida.
+
+# Descobertas (09/12/2026): coletor único, GPU e Kit 0.2.0
+
+- **Limite do `-EncodedCommand`:** o coletor com o C# embutido passava de 32 mil caracteres na linha de comando (`spawn ENAMETOOLONG` no node; o `CreateProcess` do SAO teria o mesmo limite). Agora ele é um arquivo do pacote (`scripts/collector.ps1`, só ASCII), rodado com `-File "<caminho>"`. O caminho vem de `Qt.resolvedUrl("../scripts/collector.ps1")`, convertido de `file:///…%20…` para `D:\…` (`util.js`, `localPath`).
+- **Compartilhar um PowerShell entre widgets:** quem inicia o coletor é um `T.Data` (`qml/MonitorData.qml`, recurso `/data` do pacote do monitor). Os widgets leem o JSON pelo valor `frame` (e a RAM pelo valor `processes`) com uma `NVG.DataSource` normal (`util.js`, `sensors()`). **Ainda falta confirmar no SAO Utils** que um `T.Value` entrega texto (até agora só números foram usados) e que o `T.Data` é criado uma vez só. Se a fonte não responder em 25 s, cada widget abre o próprio coletor (`fallback`).
+- **Contadores PDH em vez de WMI:** `PdhAddEnglishCounter` aceita os nomes em inglês em qualquer idioma do Windows. Com `PdhGetFormattedCounterArray` e curinga `(*)`, a lista de instâncias acompanha os processos novos.
+  - Formato `0x8200` (`PDH_FMT_DOUBLE | PDH_FMT_NOCAP100`): sem o NOCAP, o `% Processor Performance` (turbo) fica preso em 100.
+  - Cada item do array tem 24 bytes no x64: ponteiro do nome, status (0 ou 1 = válido), e o double no offset 16.
+  - Uma leitura de CPU + GPU custa ~4–7 ms. A mesma consulta de GPU pelo WMI (`Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine`, ~430 instâncias) custava ~300 ms.
+- **GPU como no Gerenciador de Tarefas:** a instância do `GPU Engine` é `pid_<pid>_luid_<luid>_phys_<n>_eng_<n>_engtype_<tipo>`. Somando os processos por motor (`luid…eng_N`) e pegando o motor mais ocupado chega-se ao "% de GPU". Por processo, o uso é o do motor mais ocupado dele. VRAM: `GPU Adapter Memory` (dedicada/compartilhada por adaptador) e `GPU Process Memory`.
+- **Memória total da placa:** `HardwareInformation.qwMemorySize` na chave de classe de vídeo `{4d36e968-e325-11ce-bfc1-08002be10318}\000N` (o `AdapterRAM` do WMI para em 4 GB). As entradas "Microsoft Remote Display Adapter" não têm esse valor e são ignoradas.
+- **`NtQuerySystemInformation(5)`, mais offsets no x64:** `CreateTime` 32, `InheritedFromUniqueProcessId` 88, `HandleCount` 96, `WorkingSetSize` 144, `PrivatePageCount` 200. O caminho do executável vem de `QueryFullProcessImageName` (com `PROCESS_QUERY_LIMITED_INFORMATION`), guardado em cache por PID + hora de criação.
+- **LibreHardwareMonitor:** publica `root/LibreHardwareMonitor` (classes `Sensor` e `Hardware`) enquanto está aberto. O OpenHardwareMonitor usa `root/OpenHardwareMonitor` com o mesmo formato. Os identificadores começam com `/intelcpu`, `/amdcpu`, `/gpu-nvidia`, `/gpu-amd`, `/hdd`, `/nvme`. **Não testado aqui** (o programa não está instalado neste PC).
+- **Steam, jogo aberto:** `HKCU\Software\Valve\Steam\Apps\<id>\Running = 1`. O `RunningAppID` fica com valor antigo e não serve. O próprio SAO Utils (877280, Beta 786520) aparece como app em execução e precisa ser ignorado. `reg query HKCU\Software\Valve\Steam\Apps /s /v Running` leva ~130 ms e não depende do idioma.
+- **Inicialização (como o Gerenciador de Tarefas):** o estado fica em `…\Explorer\StartupApproved\Run`, `Run32` e `StartupFolder`, no HKCU ou HKLM. O primeiro byte ímpar (03) significa desligado; o par (02 ou 06), ou a falta do valor, significa ligado. Os itens do HKCU podem ser mudados sem administrador.
+- **Saúde sem administrador:** `Get-StorageReliabilityCounter` (temperatura, desgaste) exige administrador. `MSFT_PhysicalDisk` (`HealthStatus`, `OperationalStatus`) e o log System (`disk`, `Ntfs`, `storahci`, `stornvme`) funcionam como usuário comum. O `productState` do `root/SecurityCenter2` diz se o antivírus está ligado (byte do meio `0x10`/`0x11`) e atualizado (byte baixo `0x00`).
+- **Propriedades que não podem ter esse nome num widget:** `data` (propriedade padrão do Item) e `on` (palavra usada em `Behavior on x`).
+
+# Descobertas (11/12/2026): hub do coletor, sessões de jogo e Kit 0.3.0
+
+- **Um `T.Data` NÃO é criado uma vez só:** com o Monitor de CPU e o de RAM no desktop rodavam **dois** coletores (iniciados com 2 s de diferença logo depois do SAO Utils abrir). O SAO Utils cria uma instância da fonte de dados para cada widget que a lê. Então a fonte de dados não serve para compartilhar um processo.
+- **O que compartilha:** uma biblioteca JS com `.pragma library` é carregada uma vez por engine QML e vista por todos que a importam. O `util.js` ganhou um "hub" (`hubJoin`, `hubLeave`, `hubCheck`, `hubPublish`): cada widget tem um `CollectorClient.qml`, um deles é o dono e roda o coletor, e o hub repassa os quadros. **A confirmar no SAO Utils:** que todos os widgets estão na mesma engine (se não estiverem, cada um roda o seu, como antes; nada piora).
+- O `Kit RAMScan` usa o mesmo truque no `kit.js` (`K.bus`) para a ação "Verificar a saúde do Windows agora" falar com o widget Saúde.
+- **Jogo aberto, no coletor:** o C# lê `HKCU\Software\Valve\Steam\Apps\<id>\Running` direto pelo `Microsoft.Win32.Registry` (sem `reg.exe`), a cada 5 quadros (10 s). Ignora 877280/786520 (SAO Utils), 431960 (Wallpaper Engine) e 228980 (redistribuíveis da Steam).
+- **Resumo da sessão:** a cada quadro com jogo aberto o coletor soma CPU, núcleo mais usado, GPU, VRAM, temperaturas e um ping para 1.1.1.1 (`Net.NetworkInformation.Ping`, 800 ms de limite). Ao fechar, classifica cada quadro (GPU ≥ 92% → GPU; GPU < 75% e núcleo ≥ 90% → CPU; VRAM ≥ 95% → VRAM; tudo abaixo de 60% → travado pelo jogo) e o gargalo é o que aparece em pelo menos 40% dos quadros. Só um coletor grava (mutex `Local\RAMScanSessions`).
+- **PowerShell 5.1 e `ConvertFrom-Json`:** um array JSON sai como **um** objeto; `@(… | ConvertFrom-Json)` vira lista dentro de lista e o `ConvertTo-Json` grava `{"value":[…],"Count":…}`. Passar por `ForEach-Object { $_ }` desenrola.
+- **Copiar para a área de transferência:** não há API no NERvGear; o widget roda `Set-Clipboard` num PowerShell escondido, com o texto em base64 UTF-16 dentro do script (os acentos chegam certos; o script continua ASCII).
+- **Memória em espera:** `NtSetSystemInformation(80 = SystemMemoryListInformation, 4 = MemoryPurgeStandbyList)` depois de ligar o `SeProfileSingleProcessPrivilege`. Sem administrador volta `0xC0000061` (privilégio ausente), por isso a ação abre um PowerShell com `-Verb RunAs`.
+- **Neste PC:** a pasta TEMP do usuário tinha 33 GB de arquivos com mais de 24 h (108 mil arquivos; medir leva ~22 s) e o C: estava com 18 GB livres.
